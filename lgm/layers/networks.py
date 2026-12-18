@@ -6,6 +6,7 @@ General usage and hierarchy is:
 - `EncoderNet` is a `DownCNN` with a "head" at the end.
 - `DecoderNet` is an `UpCNN` with a "root" at the start.
 - `EncoderDecoder` is a stack of `EncoderNet` -> `DecoderNet`.
+- `DiffusionUNet` is a stack of `DownCNN` -> `UpCNN` with skip connections.
 """
 from __future__ import annotations
 
@@ -16,7 +17,8 @@ import numpy as np
 import torch
 from torch import nn
 
-from lgm.types import DataBatchFloat, ScalarFloat, TabularBatchFloat, VectorBatchIndex
+from lgm.types import (DataBatchFloat, ScalarFloat, TabularBatchFloat, VectorBatchFloat,
+                       VectorBatchIndex)
 from .conv import (INTERPOLATION_MAP, BlockConfig, BodyConfig, CNNBody, DownsampleAA, UpsampleAA,
                    adaptive_avg_pool_nd, conv_nd)
 from .generic import SDLayer
@@ -403,6 +405,81 @@ class EncoderDecoder(nn.Module):
         return self.decoder(self.encoder(inputs, conditioning), conditioning)
 
 
+class DiffusionUNet(nn.Module):
+    """U-Net architecture with support for class conditioning."""
+    @override
+    def __init__(self,
+                 config: UNetConfig,
+                 conditioning_net: ClassEmbedding | None = None):
+        """Configure and build the network.
+
+        Note that we support StyleGAN2-like architectures, but in case you want input/output
+        residuals, those have to be passed to the `CNNBody` directly via
+        `body_config.level_residual`.
+        
+        Parameters:
+            config: `UNetConfig` instance to configure the network.
+            time_net: Optional network to embed time information as used for Diffusion models. Pass
+                `None` if this is not desired.
+            conditioning_net: Optional network to embed class conditioning information. Pass `None`
+                if not needed.
+        """
+        super().__init__()
+        block_config = config.block_config
+        body_config = config.body_config
+
+        if conditioning_net is not None:
+            block_config = replace(block_config,
+                                   cond_dim=block_config.cond_dim + conditioning_net.embed_dim)
+            self.n_classes = conditioning_net.n_classes
+        else:
+            self.n_classes = None
+        self.conditioning_net = conditioning_net
+        self.is_conditional = conditioning_net is not None
+
+        original_final_normact = body_config.final_normact
+        body_config = replace(body_config,
+                              final_normact=False)
+        self.encoder = DownCNN(input_channels=config.input_shape[0],
+                               body_config=body_config,
+                               block_config=block_config,
+                               return_all=True,
+                               input_skips=config.input_skips)
+
+        body_config = replace(body_config,
+                              final_normact=original_final_normact,
+                              blocks_per_level=list(reversed(body_config.blocks_per_level)),
+                              level_filters=list(reversed(body_config.level_filters)),
+                              level_strides=list(reversed(body_config.level_strides)),
+                              level_attentions=list(reversed(body_config.level_attentions)))
+        self.decoder = UpCNN(output_channels=config.input_shape[0], 
+                             body_config=body_config,
+                             block_config=block_config,
+                             take_skips=True,
+                             output_skips=config.output_skips)
+
+        # required by some subclasses
+        self.input_shape = config.input_shape
+
+    @override
+    def forward(self,
+                inputs: DataBatchFloat,
+                conditioning: VectorBatchIndex | None = None) -> DataBatchFloat:
+        if self.is_conditional:
+            conditioning = self.conditioning_net(conditioning)
+        
+        encoder_final, encoder_all = self.encoder(inputs,
+                                                  conditioning=conditioning)
+        # gotta revert
+        encoder_all_reverted = [[feature for feature in level[::-1]] for level in encoder_all[::-1]]
+        # the output of the final block becomes the input for the first decoder block.
+        # so it's pointless to add this as a skip connection, as well -> remove it.
+        encoder_all_reverted[0][0] = None
+        return self.decoder(encoder_final,
+                            skip_inputs=encoder_all_reverted,
+                            conditioning=conditioning)
+
+
 class ClassEmbedding(nn.Module):
     """Simple class embedding layer.
     
@@ -426,7 +503,7 @@ class ClassEmbedding(nn.Module):
 
     @override
     def forward(self,
-                inputs: VectorBatchIndex) -> TabularBatchFloat:
+                inputs: VectorBatchFloat) -> TabularBatchFloat:
         return self.network(inputs)
 
 
@@ -452,6 +529,23 @@ class EncoderDecoderConfig:
     input_shape: tuple[int, ...]
     latent_dim: int
     style: Literal["fc", "conv-flat", "conv"]
+    body_config: BodyConfig
+    block_config: BlockConfig
+    input_skips: bool = False
+    output_skips: bool = False
+
+
+@dataclass(frozen=True)
+class UNetConfig:
+    """Config wrapping arguments for `DiffusionUNet` networks.
+    
+    See `EncoderDecoderConfig` for more notes. This is basically that, but minus `latent_dim` and
+    `style`, since there is no proper "latent variable layer" in a UNet.
+
+    Parameters:
+        See: `EncoderConfig` and `DecoderConfig` docs.
+    """
+    input_shape: tuple[int, ...]
     body_config: BodyConfig
     block_config: BlockConfig
     input_skips: bool = False
