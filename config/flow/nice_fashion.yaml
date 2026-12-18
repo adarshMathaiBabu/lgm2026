@@ -12,7 +12,7 @@ trainer:
     # you can also overwrite the "version:" field if you don't like the default numbering
     init_args:
       save_dir: "lightning_logs/nice/fashion"
-      name: "baseline"
+      name: "logit"
       default_hp_metric: false
 
   # CRITICAL set sensible intervals for these callbacks (every_n_epochs)
@@ -122,7 +122,7 @@ data:
     dataset: "fashion"
     batch_size: 128
     num_workers: 12
-    normalize: null
+    normalize: 0.001
     additional_transforms:
       - lgm.data.UniformDequantize
 
