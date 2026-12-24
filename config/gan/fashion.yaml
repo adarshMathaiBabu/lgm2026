@@ -16,6 +16,7 @@ trainer:
       default_hp_metric: false
 
   # CRITICAL set sensible intervals for these callbacks (every_n_epochs)
+  # no BestCheckpoint since the GAN loss is not well suited for that
   callbacks:
     - lgm.callbacks.FitInfo
     - lgm.callbacks.HyperParamLogger
@@ -36,7 +37,7 @@ trainer:
         save_last: true
     - class_path: lgm.callbacks.GenerativeMetrics
       init_args:
-        extractor_path: "~/jens/gen26/private/lightning_logs/classifier/fashion/baseline/version_0/checkpoints/best.ckpt"
+        extractor_path: "features/fashion.ckpt"
         every_n_epochs: 10
         inception_score: true
         n_samples: 10000

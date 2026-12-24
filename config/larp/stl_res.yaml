@@ -123,7 +123,7 @@ model:
       scheduler: lgm.optimizers.CosineWarmupConfig
 
 # CRITICAL dataset and loader parameters
-# just like for regular autoencoders, we dequantize the data
+# we dequantize the data so it matches how we trained the VQVAE
 data:
   class_path: lgm.data.ImageDataModule
   init_args:

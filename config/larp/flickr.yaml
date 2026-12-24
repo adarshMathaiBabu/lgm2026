@@ -116,12 +116,12 @@ model:
       optimizer: 
         class_path: lgm.optimizers.AdamWConfig
         init_args:
-          lr: 0.0005
+          lr: 0.0003
           weight_decay: 0.0
       scheduler: lgm.optimizers.CosineWarmupConfig
 
 # CRITICAL dataset and loader parameters
-# just like for regular autoencoders, we dequantize the data
+# we dequantize the data so it matches how we trained the VQVAE
 data:
   class_path: lgm.data.CodeDataModule
   init_args:

@@ -16,6 +16,7 @@ trainer:
       default_hp_metric: false
 
   # CRITICAL set sensible intervals for these callbacks (every_n_epochs)
+  # no BestCheckpoint since the GAN loss is not well suited for that
   callbacks:
     - lgm.callbacks.FitInfo
     - lgm.callbacks.HyperParamLogger
