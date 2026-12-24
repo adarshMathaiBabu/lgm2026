@@ -120,3 +120,4 @@ LabelBatch = TypeVar("LabelBatch", VectorBatchIndex, TabularBatchFloat, Sequence
 
 DataTransform: TypeAlias = Callable[[DataBatchFloat], DataBatchFloat]
 ImageTransform: TypeAlias = Callable[[ImageBatchFloat], ImageBatchFloat]
+AudioTransform: TypeAlias = Callable[[SequenceBatchFloat], SequenceBatchFloat]

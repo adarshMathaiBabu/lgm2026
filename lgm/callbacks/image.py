@@ -14,20 +14,27 @@ from lightning import Callback, LightningModule, Trainer
 from lightning.pytorch.utilities import rank_zero_warn
 from matplotlib import pyplot as plt
 
+from lgm.data import AudioDataModule, CodeDataModule, ImageDataModule
 from lgm.models.autoencoder import AETrainingModule
 from lgm.models.flow import GlowFlow
 from lgm.ops import interleave
 from lgm.types import Number
-from lgm.visualization import ImagePlotter
+from lgm.visualization import AudioPlotter, ImagePlotter
 
 
 class ImageGrid(Callback, ABC):
-    """Base class for callbacks regularly saving plots of image grids."""
+    """Base class for callbacks regularly saving plots of image grids.
+    
+    NOTE despite the name, this also handles audio data. This is a quick hack that gives audio
+    support without having to rewrite everything. A cleaner structure would use separate image/audio
+    callbacks with a common base class. TODO implement that!
+    """
     name: ClassVar[str] = ""
 
     @override
     def __init__(self,
-                 config: GridConfig):
+                 config: GridConfig,
+                 audio_config: AudioConfig | None = None):
         """Configure the callback.
 
         Note that the plotter object is not configured here, as this needs access to the `Trainer`
@@ -35,6 +42,8 @@ class ImageGrid(Callback, ABC):
 
         Parameters:
             config: `GridConfig` instance.
+            audio_config: Optional `AudioConfig` instance. MUST be given if using audio datasets,
+                since we need to know these parameters for plotting and audio playback.
         """
         super().__init__()
         self.every_n_epochs = config.every_n_epochs
@@ -42,6 +51,7 @@ class ImageGrid(Callback, ABC):
         self.image_size = config.image_size
         self.colormap = config.colormap
         self.plotter = None
+        self.audio_config = audio_config
 
     def save_figure(self,
                     figure: plt.Figure,
@@ -71,11 +81,24 @@ class ImageGrid(Callback, ABC):
             rank_zero_warn("Logger does not seem to be TensorboardLogger. {} will not write "
                 "figures to Tensorboard! They will still be written to disk.")
 
-        self.plotter = ImagePlotter(image_size=self.image_size,
-                                    transform=trainer.datamodule.normalizer.invert,
-                                    colormap=self.colormap,
-                                    tight_layout=True,
-                                    writer=writer)
+        if isinstance(trainer.datamodule, AudioDataModule):
+            if self.audio_config is None:
+                raise ValueError("AudioDataModule detected, but audio_config is None!")
+            self.plotter = AudioPlotter(sampling_rate=self.audio_config.sampling_rate,
+                                        n_fft=self.audio_config.n_fft,
+                                        image_size=self.image_size,
+                                        transform=trainer.datamodule.normalizer.invert,
+                                        colormap=self.colormap,
+                                        tight_layout=True,
+                                        writer=writer)
+        elif isinstance(trainer.datamodule, (ImageDataModule, CodeDataModule)):
+            self.plotter = ImagePlotter(image_size=self.image_size,
+                                        transform=trainer.datamodule.normalizer.invert,
+                                        colormap=self.colormap,
+                                        tight_layout=True,
+                                        writer=writer)
+        else:
+            raise ValueError("Whoops! DataModule is neither Image nor Audio!")
 
         if not isinstance(pl_module.model, GlowFlow):
             # HACK
@@ -85,7 +108,9 @@ class ImageGrid(Callback, ABC):
                                 trainer: Trainer,
                                 pl_module: LightningModule):
         epoch = trainer.current_epoch
-        if (epoch + 1) % self.every_n_epochs != 0 or not trainer.is_global_zero:
+        if (trainer.sanity_checking
+            or (epoch + 1) % self.every_n_epochs != 0
+            or not trainer.is_global_zero):
             return
         self.core(trainer, pl_module)
         
@@ -95,13 +120,27 @@ class ImageGrid(Callback, ABC):
              subtitles,
              epoch_ind,
              trainer):
-        figure = self.plotter.image_grid(inputs,
-                                            title=title,
-                                            subtitles=subtitles,
-                                            n_rows=self.n_rows,
-                                            epoch_ind=epoch_ind,
-                                            suppress_plots=True)
-        self.save_figure(figure, trainer, epoch_ind)
+        if isinstance(trainer.datamodule, AudioDataModule):
+            wave_figure, spectro_figure = self.plotter.audio_grid(inputs,
+                                                                  title=title,
+                                                                  subtitles=subtitles,
+                                                                  n_rows=self.n_rows,
+                                                                  n_audios=self.n_rows,
+                                                                  epoch_ind=epoch_ind,
+                                                                  suppress_plots=True)
+            self.save_figure(wave_figure, trainer, epoch_ind)
+            self.save_figure(spectro_figure, trainer, epoch_ind)
+            # TODO save audio on disk?
+        elif isinstance(trainer.datamodule, (ImageDataModule, CodeDataModule)):
+            figure = self.plotter.image_grid(inputs,
+                                             title=title,
+                                             subtitles=subtitles,
+                                             n_rows=self.n_rows,
+                                             epoch_ind=epoch_ind,
+                                             suppress_plots=True)
+            self.save_figure(figure, trainer, epoch_ind)
+        else:
+            raise ValueError("Whoops! DataModule is neither Image nor Audio!")
 
     @abstractmethod
     def core(self):
@@ -120,11 +159,14 @@ class ReconstructionLogging(ImageGrid):
     @override
     def __init__(self,
                  config: GridConfig,
+                 audio_config: AudioConfig | None = None,
                  conditional: bool = False):
         """Configure the callback.
 
         Parameters:
             config: `GridConfig` instance. Note that `n_rows` must be even!
+            audio_config: Optional `AudioConfig` instance. MUST be given if using audio datasets,
+                since we need to know these parameters for plotting and audio playback.
             conditional: If `True`, assumes conditional model, meaning that labels will be handed
                 to the model call!
 
@@ -133,7 +175,7 @@ class ReconstructionLogging(ImageGrid):
         """
         if config.n_rows % 2:
             raise ValueError(f"n_rows must be even, but got {config.n_rows}.")
-        super().__init__(config)
+        super().__init__(config, audio_config)
         self.conditional = conditional
         self.examples = None
 
@@ -187,18 +229,21 @@ class GenerationLogging(ImageGrid):
     @override
     def __init__(self,
                  config: GridConfig,
+                 audio_config: AudioConfig | None = None,
                  conditional: bool = False,
                  seed: int | None = None):
         """Configure the callback.
 
         Parameters:
             config: `GridConfig` instance.
+            audio_config: Optional `AudioConfig` instance. MUST be given if using audio datasets,
+                since we need to know these parameters for plotting and audio playback.
             conditional: If `True`, assumes conditional model, meaning that labels will be handed
                 to the model call!
             seed: If given, always use this seed for generations. This allows to see how generations
                 for the same seed proceed over time.
         """
-        super().__init__(config)
+        super().__init__(config, audio_config)
         self.seed = seed
         self.conditional = conditional
 
@@ -219,14 +264,8 @@ class GenerationLogging(ImageGrid):
 
         with torch.inference_mode():
             if self.conditional:
-                n_classes = trainer.datamodule.n_classes
-                n_per_class = n_samples // n_classes
-                labels = torch.repeat_interleave(torch.arange(0, n_classes), repeats=n_per_class)
-                labels = torch.nn.functional.pad(labels,
-                                                 pad=(0, n_samples - n_classes * n_per_class),
-                                                 mode="constant",
-                                                 value=n_classes - 1)
-                generated = pl_module.generate(conditioning=labels)
+                conditioning = pl_module.model.conditioning_net.balanced_conditions(n_samples)
+                generated = pl_module.generate(conditioning=conditioning)
             else:
                 generated = pl_module.generate(n_samples=n_samples)
         if self.seed is not None:
@@ -254,8 +293,9 @@ class ClassificationLogging(ImageGrid):
     
     @override
     def __init__(self,
-                 config: GridConfig):
-        super().__init__(config)
+                 config: GridConfig,
+                 audio_config: AudioConfig | None = None):
+        super().__init__(config, audio_config)
         self.examples = None
         self.example_labels = None
 
@@ -316,3 +356,15 @@ class GridConfig:
     image_size: tuple[Number, Number] | Number = 1.5
     n_rows: int = 10
     colormap: str = "Greys"
+
+
+@dataclass(frozen=True)
+class AudioConfig:
+    """Bundles parameters for plotting audio.
+    
+    Parameters:
+        sampling_rate: Samples per second for the audio.
+        n_fft: Window size for STFT.
+    """
+    sampling_rate: int
+    n_fft: int

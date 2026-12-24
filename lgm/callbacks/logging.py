@@ -33,7 +33,6 @@ class FitInfo(Callback):
         super().__init__()
         self.image_size = image_size
         self.colormap = colormap
-        # TODO could allow these as arguments
         self.n_rows = n_rows
         self.n_cols = n_cols
 
@@ -52,6 +51,7 @@ class FitInfo(Callback):
                         f"{torch.median(inputs)}, {inputs.mean()}, {torch.std(inputs)}")
             rank_zero_info(f"Shape/dtype of target batch: {targets.shape}, {targets.dtype}")
 
+            # TODO adapt for audio
             if isinstance(trainer.logger, TensorBoardLogger):
                 plotter = ImagePlotter(image_size=self.image_size,
                                       transform=trainer.datamodule.normalizer.invert,

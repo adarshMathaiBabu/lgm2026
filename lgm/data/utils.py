@@ -1,5 +1,6 @@
 """Various properties of datasets, or ways to compute them.."""
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -13,7 +14,8 @@ from lgm.types import DataBatchFloat, LabelBatch
 
 N_CLASSES = defaultdict(
     int, 
-    {"mnist": 10, "cifar10": 10, "fashion": 10, "svhn": 10, "emnist": 47, "cifar100": 100})
+    {"mnist": 10, "cifar10": 10, "fashion": 10, "svhn": 10, "emnist": 47, "cifar100": 100,
+     "speechcommands": 35})
 
 CLASS_NAMES = defaultdict(
     list,
@@ -37,8 +39,23 @@ CLASS_NAMES = defaultdict(
                   'rocket', 'rose', 'sea', 'seal', 'shark', 'shrew', 'skunk', 'skyscraper', 'snail',
                   'snake', 'spider', 'squirrel', 'streetcar', 'sunflower', 'sweet_pepper', 'table',
                   'tank', 'telephone', 'television', 'tiger', 'tractor', 'train', 'trout', 'tulip',
-                  'turtle', 'wardrobe', 'whale', 'willow_tree', 'wolf', 'woman', 'worm']
+                  'turtle', 'wardrobe', 'whale', 'willow_tree', 'wolf', 'woman', 'worm'],
+     "speechcommands": ['zero', 'five', 'yes', 'seven', 'nine', 'one', 'down', 'no', 'stop', 'two',
+                        'go', 'six', 'on', 'left', 'eight', 'right', 'off', 'three', 'four', 'up',
+                        'house', 'wow', 'dog', 'marvin', 'bird', 'cat', 'happy', 'sheila', 'bed',
+                        'tree', 'backward', 'visual', 'learn', 'follow', 'forward']
 })
+
+# NOTE "center" does not require statistics, but we abuse normalize with mean and stddev 0.5
+# so it still needs the corresponding code to run
+STATISTICS_NORMALIZERS = ["mean_std_global", "mean_std_channel", "mean_std_dim", "center"]
+
+
+@dataclass(frozen=True)
+class DatasetStatistics:
+    """Minimalist class storing mean and standard deviation for a dataset."""
+    mean: torch.Tensor  # TODO typing
+    stddev: torch.Tensor
 
 
 def dataset_mean_std(dataloader: DataLoader[tuple[DataBatchFloat, LabelBatch]],

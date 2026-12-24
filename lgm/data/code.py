@@ -20,6 +20,8 @@ class CodeDataModule(LightningDataModule):
     this causes a significant startup delay, training will then be much faster, as the data batches
     are not re-encoded each epoch. An even more efficient approach would be to cache results for
     later re-use, but we haven't implemented that yet.
+
+    TODO only works for image data, not audio
     """
     @override
     def __init__(self,
@@ -51,7 +53,7 @@ class CodeDataModule(LightningDataModule):
         self.batch_size = batch_size
 
         self.num_workers = num_workers
-        self.persistent_workers = persistent_workers
+        self.persistent_workers = persistent_workers and num_workers > 0
 
         self.encoder_path = encoder_path
         self.encoder_device = encoder_device

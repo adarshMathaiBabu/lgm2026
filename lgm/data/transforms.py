@@ -4,13 +4,17 @@ from abc import ABC, abstractmethod
 from typing import Any, override
 
 import torch
+from torch import nn
+from torchaudio.transforms import TimeStretch
+from torchaudio.functional import pitch_shift
 from torchvision.transforms.v2 import Transform
 from torchvision.transforms.v2.functional import center_crop
 
-from lgm.types import DataBatchFloat, DataFloat, ImageFloat
+from lgm.types import DataBatchFloat, DataFloat, ImageFloat, SequenceFloat
 
 
 # TODO most of the typing is wrong, as batches are often also ok
+# TODO revisit audio transforms
 
 
 ### ===========================================================================
@@ -74,13 +78,13 @@ class Identity(InvertibleTransform):
     """
     @override
     def transform(self,
-                    inputs: DataFloat,
-                    _params: Any) -> DataFloat:
+                  inputs: DataFloat,
+                  _params: Any) -> DataFloat:
         return inputs
 
     @override
     def invert(self,
-                inputs: DataFloat) -> DataFloat:
+               inputs: DataFloat) -> DataFloat:
         return inputs
 
     @override
@@ -135,6 +139,9 @@ class Logit(InvertibleTransform):
     def __init__(self,
                  alpha: float = 0.001):
         """Transform inputs in [0, 1] to logit space.
+
+        NOTE the dtype annotations for `ImageFloat` are a bit measling. This could be applied to any
+        tensor pretty much, but it's *intended* for image data scaled in [0, 1].
         
         Parameters:
             alpha: Should be a small number to pull inputs away from 0 or 1, since the logit
@@ -163,7 +170,44 @@ class Logit(InvertibleTransform):
                 + torch.nn.functional.logsigmoid(-inputs)
                 - math.log(1 - 2*self.alpha))
 
-    
+
+class Tanhit(InvertibleTransform):
+    @override
+    def __init__(self,
+                 alpha: float = 0.001):
+        """Like logit, but for Tanh. So this implements atanh, and tanh for the inverse.
+
+        NOTE the dtype annotations for `SequenceFloat` are a bit measling. This could be applied to
+        any tensor pretty much, but it's *intended* for audio data scaled in [-1, 1].
+        
+        Parameters:
+            alpha: Should be a small number to pull inputs away from -1 or 1, since the atanh
+                function is infinite for those values.
+        """
+        super().__init__()
+        self.alpha = alpha
+
+    @override
+    def transform(self,
+                  inputs: SequenceFloat,
+                  _params: Any) -> SequenceFloat:
+        squeezed = (1 - self.alpha) * inputs
+        return torch.atanh(squeezed)
+
+    @override
+    def invert(self,
+               inputs: SequenceFloat) -> SequenceFloat:
+        squeezed = torch.nn.functional.tanh(inputs)
+        return squeezed / (1 - self.alpha)
+
+    @override
+    def log_inverse_jacobian(self,
+                             inputs: DataBatchFloat) -> DataBatchFloat:
+        return (2 * torch.nn.functional.logsigmoid(2 * inputs)
+                - 2 * inputs
+                - math.log(1 - self.alpha))
+
+
 class UniformDequantize(Transform):
     """Dequantize 8bit images by "filling in" the space between the integer values.
     
@@ -184,6 +228,37 @@ class UniformDequantize(Transform):
         return (inputs*255 + torch.rand_like(inputs)) / 256
 
 
+class PhaseFlip(Transform):
+    """Randomly flip phase by 180 degrees.
+    
+    This simply means "50% chance that values are multiplied by -1".
+    """
+    @override
+    def transform(self,
+                  inputs: SequenceFloat,
+                  _params: Any) -> SequenceFloat:
+        # either 1 or -1
+        multiplier = 2*torch.randint(low=0, high=2, size=(1,))[0].to(torch.float32) - 1
+        return inputs * multiplier
+    
+
+class PitchShiftRandom(nn.Module):
+    @override
+    def __init__(self, 
+                 shift_max: int,
+                 sr: int):
+        super().__init__()
+        raise ValueError("Untested, do not use!")
+        self.sr = sr
+        self.shift_max = shift_max
+
+    @override
+    def forward(self,
+                inputs: torch.Tensor) -> torch.Tensor:
+        random_shift = torch.randint(-self.shift_max, self.shift_max + 1, (1,))[0]
+        return pitch_shift(inputs, self.sr, random_shift)
+
+
 ### ===========================================================================
 ### Transforms that aim at changing the values, but also change shape as a side effect
 ### ===========================================================================
@@ -202,9 +277,53 @@ class ToGrayscale(Transform):
         return inputs.mean(dim=-3, keepdim=True)
 
 
+class TimeStretchRandom(nn.Module):
+    @override
+    def __init__(self,
+                 stretch_max: float,
+                 hop_length: int,
+                 n_fft: int):
+        super().__init__()
+        raise ValueError("Untested, do not use!")
+        self.stretcher = TimeStretch(hop_length=hop_length, n_freq=n_fft)
+        self.stretch_max = stretch_max
+
+    @override
+    def forward(self,
+                inputs: torch.Tensor) -> torch.Tensor:
+        random_stretch = (2.*torch.rand(1)[0] - 1.) * self.stretch_max
+        factor = 1 + random_stretch
+        return self.stretcher(inputs, factor)
+
+
 ### ===========================================================================
 ### Transforms that aim at changing shape, but otherwise leave values untouched
 ### ===========================================================================
+class ToFixedLength(Transform):
+    """Pad or truncate to desired length.
+            
+    This is different from `Pad`, which always *adds* a fixed amount. In contrast, this one will
+    result in the output *always* having length `target_size`. Also, this currently only works for
+    sequences. TODO generalize to other shapes.
+    """
+    @override
+    def __init__(self,
+                 target_size: int):
+        
+        super().__init__()
+        self.target_size = target_size
+
+    @override
+    def transform(self,
+                  inputs: SequenceFloat,
+                  _params: Any) -> SequenceFloat:
+        to_pad = self.target_size - inputs.shape[-1]
+        if to_pad < 0:
+            return inputs[:, :self.target_size]
+        else:
+            return torch.nn.functional.pad(inputs, (0, to_pad))
+
+
 class Transpose(Transform):
     """Flip height/width dimensions for images."""
     @override

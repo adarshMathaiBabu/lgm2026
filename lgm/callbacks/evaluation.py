@@ -80,8 +80,9 @@ class GenerativeMetrics(Callback):
                                 pl_module: LightningModule):
         """Called after each validation epoch. Perform the validation and log results."""
         epoch = trainer.current_epoch
-        if ((trainer.sanity_checking
-             or (epoch + 1) % self.every_n_epochs != 0)
+        if trainer.sanity_checking:
+            return
+        if ((epoch + 1) % self.every_n_epochs != 0
             and not (self.call_on_first and epoch == 0)):
             return
         if not trainer.is_global_zero:

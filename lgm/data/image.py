@@ -1,6 +1,5 @@
 """This module mainly implements a data module bundling datasets and loaders for image datasets."""
 import os
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, override
 
@@ -16,19 +15,8 @@ from torchvision.transforms.v2 import (CenterCrop, Compose, CutMix, Lambda, MixU
 
 from lgm.types import ImageBatchFloat, ImageFloat, LabelBatch, ScalarIndex
 from .transforms import AdaptiveCenterCrop, Identity, Logit, Normalize, Transpose
-from .utils import CLASS_NAMES, N_CLASSES, dataset_mean_std
-
-
-# NOTE "center" does not require statistics, but we abuse normalize with mean and stddev 0.5
-# so it still needs the corresponding code to run
-STATISTICS_NORMALIZERS = ["mean_std_global", "mean_std_channel", "mean_std_dim", "center"]
-
-
-@dataclass(frozen=True)
-class DatasetStatistics:
-    """Minimalist class storing mean and standard deviation for a dataset."""
-    mean: torch.Tensor  # TODO typing
-    stddev: torch.Tensor
+from .utils import (CLASS_NAMES, N_CLASSES, STATISTICS_NORMALIZERS, DatasetStatistics,
+                    dataset_mean_std)
 
 
 class ImageDataModule(LightningDataModule):
@@ -45,8 +33,12 @@ class ImageDataModule(LightningDataModule):
                  persistent_workers: bool = True,
                  root: str = "data",
                  resize: int | None = None,
-                 normalize: Literal["center", "mean_std_global",
-                                    "mean_std_channel", "mean_std_dim"] | float | None = None,
+                 normalize: Literal["center",
+                                    "mean_std_global",
+                                    "mean_std_channel",
+                                    "mean_std_dim"]
+                                    | float
+                                    | None = None,
                  augment_transforms: list[Transform] | None = None,
                  additional_transforms: list[Transform] | None = None,
                  no_flip: bool = False,
@@ -155,7 +147,8 @@ class ImageDataModule(LightningDataModule):
         self.normalizer = None
         self.augment_transforms = augment_transforms
         self.additional_transforms = additional_transforms
-        self.do_flip = not no_flip
+        # mnist/svhn should not be flipped, since flipping digits/letters does not make sense
+        self.do_flip = (not no_flip) and dataset not in ["mnist", "emnist", "fashion", "svhn"]
 
         self.batch_size = batch_size
         self.num_workers = num_workers
@@ -313,8 +306,7 @@ class ImageDataModule(LightningDataModule):
             normalizer = Identity()
         self.normalizer = normalizer  # saved so plotting methods can access the invert() method
         
-        if self.dataset not in ["mnist", "emnist", "fashion", "svhn"] and self.do_flip:
-            # mnist/svhn should not be flipped, since flipping digits/letters does not make sense
+        if self.do_flip:
             train_transforms.append(RandomHorizontalFlip())
             
         return Compose(train_transforms), Compose(test_transforms)
