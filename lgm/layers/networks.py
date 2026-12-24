@@ -17,8 +17,8 @@ import numpy as np
 import torch
 from torch import nn
 
-from lgm.types import (DataBatchFloat, ScalarFloat, TabularBatchFloat, VectorBatchFloat,
-                       VectorBatchIndex)
+from lgm.types import DataBatchFloat, ScalarFloat, TabularBatchFloat, VectorBatchIndex
+from .conditioning import ConditioningNet
 from .conv import (INTERPOLATION_MAP, BlockConfig, BodyConfig, CNNBody, DownsampleAA, UpsampleAA,
                    adaptive_avg_pool_nd, conv_nd)
 from .generic import SDLayer
@@ -186,7 +186,7 @@ class EncoderNet(nn.Module):
     @override
     def __init__(self,
                  config: EncoderConfig,
-                 conditioning_net: ClassEmbedding | None = None,
+                 conditioning_net: ConditioningNet | None = None,
                  sd_layer: bool = False):
         """Configure and build the network.
 
@@ -209,9 +209,6 @@ class EncoderNet(nn.Module):
         if conditioning_net is not None:
             block_config = replace(block_config,
                                    cond_dim=block_config.cond_dim + conditioning_net.embed_dim)
-            self.n_classes = conditioning_net.n_classes
-        else:
-            self.n_classes = None
         self.conditioning_net = conditioning_net
         self.is_conditional = conditioning_net is not None
 
@@ -283,7 +280,7 @@ class DecoderNet(nn.Module):
     @override
     def __init__(self,
                  config: DecoderConfig,
-                 conditioning_net: ClassEmbedding | None = None):
+                 conditioning_net: ConditioningNet | None = None):
         """Configure and build the network.
 
         Parameters:
@@ -301,9 +298,6 @@ class DecoderNet(nn.Module):
         if conditioning_net is not None:
             block_config = replace(block_config,
                                    cond_dim=block_config.cond_dim + conditioning_net.embed_dim)
-            self.n_classes = conditioning_net.n_classes
-        else:
-            self.n_classes = None
         self.conditioning_net = conditioning_net
         self.is_conditional = conditioning_net is not None
 
@@ -351,7 +345,7 @@ class EncoderDecoder(nn.Module):
     @override
     def __init__(self,
                  config: EncoderDecoderConfig,
-                 conditioning_net: ClassEmbedding | None = None,
+                 conditioning_net: ConditioningNet | None = None,
                  latent_multiplier: int = 1,
                  output_multiplier: int = 1):
         """Configure and build the network.
@@ -397,6 +391,8 @@ class EncoderDecoder(nn.Module):
 
         # required by some subclasses
         self.input_shape = config.input_shape
+        # HACK ?
+        self.conditioning_net = self.decoder.conditioning_net
 
     @override
     def forward(self,
@@ -410,7 +406,7 @@ class DiffusionUNet(nn.Module):
     @override
     def __init__(self,
                  config: UNetConfig,
-                 conditioning_net: ClassEmbedding | None = None):
+                 conditioning_net: ConditioningNet | None = None):
         """Configure and build the network.
 
         Note that we support StyleGAN2-like architectures, but in case you want input/output
@@ -431,9 +427,6 @@ class DiffusionUNet(nn.Module):
         if conditioning_net is not None:
             block_config = replace(block_config,
                                    cond_dim=block_config.cond_dim + conditioning_net.embed_dim)
-            self.n_classes = conditioning_net.n_classes
-        else:
-            self.n_classes = None
         self.conditioning_net = conditioning_net
         self.is_conditional = conditioning_net is not None
 
@@ -478,33 +471,6 @@ class DiffusionUNet(nn.Module):
         return self.decoder(encoder_final,
                             skip_inputs=encoder_all_reverted,
                             conditioning=conditioning)
-
-
-class ClassEmbedding(nn.Module):
-    """Simple class embedding layer.
-    
-    Takes class indices and embeds them into vectors. Since further processing offers no additional
-    flexibility over direct embedding of indices, we leave it at that.
-    """
-    @override
-    def __init__(self,
-                 n_classes: int,
-                 embed_dim: int):
-        """Configure and build the network.
-
-        Parameters:
-            n_classes: Number of classes to embed.
-            embed_dim: Dimension to embed into.
-        """
-        super().__init__()
-        self.network = nn.Embedding(n_classes, embed_dim)
-        self.n_classes = n_classes
-        self.embed_dim = embed_dim
-
-    @override
-    def forward(self,
-                inputs: VectorBatchFloat) -> TabularBatchFloat:
-        return self.network(inputs)
 
 
 @dataclass(frozen=True)

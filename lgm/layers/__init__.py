@@ -16,10 +16,11 @@ GELU: https://arxiv.org/abs/1606.08415
 Swish/SiLU: https://arxiv.org/abs/1710.05941v1
 Mish (my favorite :)): https://arxiv.org/abs/1908.08681
 """
+from .conditioning import AttributeEmbedding, ClassEmbedding, ConditioningNet
 from .conv import (BlockConfig, BodyConfig, CNNBody, CNNLevel, ConvBlockPrenorm, DownsampleAA,
                    SqueezeExcite, UpsampleAA, adaptive_avg_pool_nd, dropout_nd)
 from .generic import AttentionBlock, OneHot
-from .networks import (ClassEmbedding, DecoderConfig, DecoderNet, DiffusionUNet, DownCNN,
-                       EncoderConfig, EncoderDecoder, EncoderDecoderConfig, EncoderNet,
-                       UNetConfig, UpCNN)
+from .networks import (DecoderConfig, DecoderNet, DiffusionUNet, DownCNN, EncoderConfig,
+                       EncoderDecoder, EncoderDecoderConfig, EncoderNet, UNetConfig,
+                       UpCNN)
 from .norms import norm_selector

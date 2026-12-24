@@ -1,7 +1,7 @@
 """This module implements the "core model" for an autoencoder."""
 from typing import override
 
-from lgm.layers import ClassEmbedding, EncoderDecoder, EncoderDecoderConfig
+from lgm.layers import ConditioningNet, EncoderDecoder, EncoderDecoderConfig
 from lgm.types import DataBatchFloat, TabularBatchFloat
 from .likelihoods import Likelihood
 
@@ -20,7 +20,7 @@ class Autoencoder(EncoderDecoder):
     def __init__(self,
                  likelihood: Likelihood,
                  enc_dec_config: EncoderDecoderConfig,
-                 conditioning_net: ClassEmbedding | None = None,
+                 conditioning_net: ConditioningNet | None = None,
                  latent_multiplier: int = 1):
         """Configure the module.
 
@@ -28,6 +28,7 @@ class Autoencoder(EncoderDecoder):
             likelihood: The likelihood we assume for the data, which leads to a loss function
                 equivalent to maximum likelihood.
             enc_dec_config: `EncoderDecoderConfig` for the network.
+            conditioning_net: Necessary pass-through for conditional VAEs.
             latent_multiplier: Encoder output dimensionality is multiplied by this number from the
                 intended latent dimensionality. You generally **should not touch this**. It's mainly
                 here for interface reasons, as some derived classes will set this to a specific

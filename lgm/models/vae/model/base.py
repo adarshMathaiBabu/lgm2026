@@ -11,7 +11,7 @@ from typing import ClassVar, override
 import torch
 from torch.distributions import Distribution
 
-from lgm.layers import ClassEmbedding, EncoderDecoderConfig
+from lgm.layers import ConditioningNet, EncoderDecoderConfig
 from lgm.models.autoencoder import Autoencoder, Likelihood
 from lgm.ops import sum_except
 from lgm.types import DataBatchFloat, ScalarFloat, TabularBatchFloat, VectorBatchIndex
@@ -24,7 +24,7 @@ class VAE(Autoencoder):
                  likelihood: Likelihood,
                  enc_dec_config: EncoderDecoderConfig,
                  posterior: PosteriorFamily,
-                 conditioning_net: ClassEmbedding | None = None,
+                 conditioning_net: ConditioningNet | None = None,
                  prior: Distribution | None = None):
         """Configure the module.
 
@@ -32,7 +32,9 @@ class VAE(Autoencoder):
             posterior: Represents the family for the posterior distribution. We cannot create a
                 single `Distribution` instance here, as the parameters depend dynamically on the
                 encoder outputs.
-            conditioning_net: `ClassEmbedding` instance that embeds class labels.
+            conditioning_net: Optional `ConditioningNet` instance that embeds conditioning
+                information such as class labels or attributes. If given, this is a
+                class-conditional model; if not, unconditional.
             prior: `torch.Distribution` instance representing `p(z)`, i.e. the prior distribution on
                 the latent space. If not given, will get it from the `posterior.get_prior()` method.
                 Note, this is expected to be a univariate distribution, e.g.
@@ -149,7 +151,7 @@ class VAE(Autoencoder):
             Batch of generated samples.
         """
         if self.is_conditional and conditioning is None:
-            conditioning = torch.randint(0, self.decoder.conditioning_net.n_classes, size=(n_samples,))
+            conditioning = self.decoder.conditioning_net.random_conditions(n_samples)
         elif self.is_conditional and n_samples is not None:
             print("Warning! n_samples supplied to conditional model; argument will be ignored!")
         elif not self.is_conditional and conditioning is not None:
@@ -158,9 +160,9 @@ class VAE(Autoencoder):
         device = next(self.parameters()).device
         if conditioning is not None:
             conditioning = conditioning.to(device)
-            codes = torch.randn(conditioning.shape[0], self.prior_dim, device=device)
+            codes = self.prior.sample((conditioning.shape[0], self.prior_dim)).to(device)
         else:
-            codes = torch.randn(n_samples, self.prior_dim, device=device)
+            codes = self.prior.sample((n_samples, self.prior_dim)).to(device)
         return self.expected_value(self.decoder(codes, conditioning=conditioning))
 
 

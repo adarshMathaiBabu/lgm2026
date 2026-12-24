@@ -113,6 +113,5 @@ class VAETrainingModule(AETrainingModuleBase[VAE]):
     def generate(self,
                  n_samples: int | None = None,
                  conditioning: VectorBatchIndex | None = None) -> DataBatchFloat:
-        # must override this since we are inheriting from autoencoder, and that one overrides it to
-        # be non-functional.
+        """Shortcut to `VAE.generate()` with conditioning."""
         return self.model.generate(n_samples=n_samples, conditioning=conditioning)
