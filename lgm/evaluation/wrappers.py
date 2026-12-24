@@ -135,13 +135,19 @@ class FeatureEvaluation:
         if n_samples is None:
             n_samples = len(self.dataloader.dataset)
         batches_to_gen = int(np.ceil(n_samples / self.batch_size))
+        actual_n_samples = batches_to_gen * self.batch_size
+        overhead = actual_n_samples - n_samples
+
         generated_features = []
         device = next(self.feature_extractor.parameters()).device
         with torch.inference_mode():
-            for _ in tqdm(range(batches_to_gen),
-                          desc="Generating & computing features",
-                          disable=not self.use_tqdm):
+            for batch_ind in tqdm(range(batches_to_gen),
+                                  desc="Generating & computing features",
+                                  disable=not self.use_tqdm):
                 generated = generate_fn(self.batch_size)
+                if batch_ind == batches_to_gen - 1:  # make sure we generate exactly n_samples
+                    generated = generated[:-overhead]
+
                 if inversion_fn is not None:
                     generated = inversion_fn(generated)
                 if self.clip_output is not None:
@@ -226,14 +232,14 @@ def fid_reconstructions(feature_extractor: nn.Module,
             for batch, _ in dataloader:
                 batch = batch.to(device, non_blocking=True)
                 real_feature_batch = feature_extractor(batch)
-                real_features.append(real_feature_batch.cpu().numpy())
+                real_features.append(real_feature_batch)
 
                 reconstructed = reconstructor(batch)
                 reconstructed_feature_batch = feature_extractor(reconstructed)
-                reconstructed_features.append(reconstructed_feature_batch.cpu().numpy())
+                reconstructed_features.append(reconstructed_feature_batch)
                 progressbar.update(1)
-    real_features = np.concatenate(real_features)
-    reconstructed_features = np.concatenate(reconstructed_features)
+    real_features = torch.cat(real_features)
+    reconstructed_features = torch.cat(reconstructed_features)
     fid_score = fid_with_features(real_features, reconstructed_features)
     if return_features:
         return fid_score, real_features, reconstructed_features
