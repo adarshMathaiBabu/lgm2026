@@ -15,8 +15,8 @@ class CustomCLI(LightningCLI):
     May be expanded by further arguments.
     """
     def add_arguments_to_parser(self, parser):
-        parser.add_argument("--compile", default=False)
-        parser.add_argument("--matmul_high", default=False)  # TODO change to string accepting highest/high/medium
+        parser.add_argument("--compile", type=bool, default=False)
+        parser.add_argument("--matmul_high", type=bool, default=False)  # TODO change to string accepting highest/high/medium
 
     def before_fit(self):
         rank_zero_info("\n===================================================================")

@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 import numpy as np
 import torch
+from lightning.pytorch.utilities import rank_zero_info
 from torch import nn
 from tqdm.auto import tqdm
 
@@ -169,26 +170,29 @@ class FeatureEvaluation:
             Dictionary mapping metric names to scalar values.
         """
         # TODO skip real features if no dataloader
-        real_features = self.get_real_features(inversion_fn)
-        generated_features = self.get_generated_features(generate_fn,
-                                                         n_samples,
-                                                         inversion_fn)
+        if self.dataloader is not None:
+            real_features = self.get_real_features(inversion_fn)
+            generated_features = self.get_generated_features(generate_fn,
+                                                             n_samples,
+                                                             inversion_fn)
 
-        try:
-            fid_score = fid_with_features(real_features, generated_features).item()
-        except torch.linalg.LinAlgError:
-            fid_score = float("nan")
-        metrics = {"fid": fid_score}
+            try:
+                fid_score = fid_with_features(real_features, generated_features).item()
+            except torch.linalg.LinAlgError:
+                fid_score = float("nan")
+            metrics = {"fid": fid_score}
 
-        if self.p_r_f_k is not None:
-            p_r_f = precision_recall_with_features(real_features,
-                                                   generated_features,
-                                                   batch_size=self.batch_size,
-                                                   k=self.p_r_f_k,
-                                                   use_tqdm=self.use_tqdm)
-            metrics["precision"] = p_r_f["precisions"][self.p_r_f_k - 1].item()
-            metrics["recall"] = p_r_f["recalls"][self.p_r_f_k - 1].item()
-            metrics["fscore"] = p_r_f["fscores"][self.p_r_f_k - 1].item()
+            if self.p_r_f_k is not None:
+                p_r_f = precision_recall_with_features(real_features,
+                                                       generated_features,
+                                                       batch_size=self.batch_size,
+                                                       k=self.p_r_f_k,
+                                                       use_tqdm=self.use_tqdm)
+                metrics["precision"] = p_r_f["precisions"][self.p_r_f_k - 1].item()
+                metrics["recall"] = p_r_f["recalls"][self.p_r_f_k - 1].item()
+                metrics["fscore"] = p_r_f["fscores"][self.p_r_f_k - 1].item()
+        else:
+            rank_zero_info("FeatureEvaluation has no dataloader. Skipping FID and Precision/Recall!")
 
         if self.classifier_head is not None:
             inception_score = inception_score_with_features(self.classifier_head,

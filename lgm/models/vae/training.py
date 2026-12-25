@@ -82,6 +82,9 @@ class VAETrainingModule(AETrainingModuleBase[VAE]):
         if not self.model.is_conditional:
             label_batch = None
         parameters = self.model.encoding_parameters(input_batch, conditioning=label_batch)
+
+        if self.samples_per_q > 1:
+            label_batch = torch.repeat_interleave(label_batch, self.samples_per_q, dim=0)
         output_batch = self.model.decoder(
             self.model.posterior.reparameterized_sample(parameters, self.samples_per_q),
             conditioning=label_batch)
