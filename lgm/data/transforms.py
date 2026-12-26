@@ -205,7 +205,8 @@ class Tanhit(InvertibleTransform):
                              inputs: DataBatchFloat) -> DataBatchFloat:
         return (2 * torch.nn.functional.logsigmoid(2 * inputs)
                 - 2 * inputs
-                - math.log(1 - self.alpha))
+                - math.log(1 - self.alpha)
+                + math.log(4))
 
 
 class UniformDequantize(Transform):

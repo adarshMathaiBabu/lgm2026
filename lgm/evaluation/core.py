@@ -175,7 +175,7 @@ def precision_recall_with_features(real_features: TabularBatchFloat,
     precision = manifold_compare(real_features, generated_features, batch_size, k, use_tqdm)
     recall = manifold_compare(generated_features, real_features, batch_size, k, use_tqdm)
     fscore = 2*precision*recall / (precision + recall)
-    fscore[torch.isnan(fscore)] = 0.
+    fscore[torch.logical_and(precision == 0, recall == 0)] = 0.
     return {"precisions": precision, "recalls": recall, "fscores": fscore}
 
 
