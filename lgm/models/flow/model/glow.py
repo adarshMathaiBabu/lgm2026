@@ -7,6 +7,7 @@ from typing import override
 
 import numpy as np
 import torch
+from lightning.pytorch.utilities import rank_zero_warn
 from torch import nn
 from torch.distributions import Distribution
 
@@ -178,7 +179,13 @@ class GlowLevel(nn.Module):
         h = self.squeezer(x)
         for layer in self.layers:
             if not layer.initialized:
-                layer.initialize(h)
+                if self.training:
+                    layer.initialize(h)
+                else:
+                    rank_zero_warn("WARNING: Glow was called without actnorm init. This can happen "
+                                   "when Lightning runs the validation sanity check at the start of "
+                                   "training, for example. If you see this message repeatedly after "
+                                   "training has started, something is very wrong!")
             h, layer_logdet = layer.transform_forward(h)
             log_determinant += layer_logdet
         return h, log_determinant
@@ -240,8 +247,6 @@ class GlowLayer(nn.Module):
         component. If you use the model as intended, this should happen automatically the first time
         you call it.
         """
-        if not self.initialized:
-            raise ValueError("Initialize model plz")
         x = self.actnorm_forward(x)
         x = self.conv(x)
         x1, x2 = self.split_channels(x)

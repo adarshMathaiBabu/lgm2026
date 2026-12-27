@@ -3,6 +3,7 @@ from typing import override
 
 import numpy as np
 import torch
+from lightning.pytorch.utilities import rank_zero_warn
 from scipy.cluster.vq import kmeans2
 from torch import nn
 
@@ -100,7 +101,13 @@ class VectorQuantizer(nn.Module):
 
         encodings_flat = channels_first_to_last(encodings).reshape(-1, self.embedding_dim)
         if not self.initialized:
-            self.init_k_means(encodings_flat)
+            if self.training:
+                self.init_k_means(encodings_flat)
+            else:
+                rank_zero_warn("WARNING: VQVAE was called without k-means init. This can happen "
+                    "when Lightning runs the validation sanity check at the start of training, "
+                    "for example. If you see this message repeatedly after training has started, "
+                    "something is very wrong!")
 
         distances = squared_distances(encodings_flat, self.codebook)
         closest_indices = torch.argmin(distances, dim=1)
