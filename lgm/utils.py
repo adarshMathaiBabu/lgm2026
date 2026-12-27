@@ -48,15 +48,35 @@ def interpolate(start: DataFloat,
         ValueError: If invalid `style` is given.
     """
     coefficients = torch.linspace(0, 1, n_interpolations)
+
+    if style == "slerp":
+        norm_product = torch.linalg.vector_norm(start) * torch.linalg.vector_norm(end)
+        if norm_product == 0:
+            print("It seems at least one vector is 0. slerp interpolation ill-defined. Falling "
+                "back to linear!")
+            style = "linear"
+        else:
+            cosine = torch.dot(start.flatten(), end.flatten()) / norm_product
+            cosine = cosine.clamp(-1., 1.)
+
+            if cosine > 1 - 1e-6:
+                print("Vectors are near or completely parallel. slerp interpolation is "
+                    "ill-defined. Falling back to linear!")
+                style = "linear"
+            elif cosine < -1 + 1e-6:
+                print("Vectors are near or exactly opposite. slerp interpolation is ill-defined. "
+                      "Falling back to linear!")
+                style = "linear"
+            else:
+                angle = torch.acos(cosine)
+
     interpolations = []
     for coeff in coefficients:
         if style == "linear":
             interpolations.append(coeff*end + (1 - coeff)*start)
         elif style == "slerp":
-            angle = torch.acos(torch.dot(start.view(-1), end.view(-1))
-                               / (torch.linalg.vector_norm(start) * torch.linalg.vector_norm(end)))
             interpolations.append(torch.sin((1 - coeff) * angle) * start / torch.sin(angle) 
-                                  + torch.sin(coeff * angle) *end / torch.sin(angle))
+                                  + torch.sin(coeff * angle) * end / torch.sin(angle))
         else:
             raise ValueError(f"Invalid style {style}. Allowed are 'slerp', 'linear'.")
     return torch.stack(interpolations)
