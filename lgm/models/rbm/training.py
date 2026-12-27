@@ -19,6 +19,10 @@ class RBMTrainingModule(TrainingModuleBase[RBM]):
     positive and negative phase are perfectly balanced.  
     It is recommended to add a `GenerationLogging` callback for subjective evaluation of generation
     quality.
+
+    NOTE CD and PCD are used for training only. For validation, we always draw fresh samples using
+    the model `chain_length`. An alternative would be to also retain CD and PCD chain methods for
+    validation, but this tends to way overestimate the actual model performance.
     """
     @override
     def __init__(self,
@@ -87,9 +91,10 @@ class RBMTrainingModule(TrainingModuleBase[RBM]):
             h_data = Bernoulli(probs=h_probs).sample().to(v_data.device)
             
             # gibbs sampling -- naive/cd/pcd only differ in how the chains are initialized
-            v_old = self.start_chain(v_data)
-            v_new, h_new = self.model.gibbs_chain(v_old, self.chain_length)
-            if self.chain_mode == "pcd":
+            chain_length = self.chain_length if tag == "train" else self.model.chain_length
+            v_old = self.start_chain(v_data, tag)
+            v_new, h_new = self.model.gibbs_chain(v_old, chain_length)
+            if self.chain_mode == "pcd" and tag == "train":
                 self.previous_v = v_new
     
         # although this loss can take any value (real number), it should converge to around 0
@@ -110,7 +115,8 @@ class RBMTrainingModule(TrainingModuleBase[RBM]):
         raise NotImplementedError("No predict_step since forward() is not well-defined for RBMs!")
 
     def start_chain(self,
-                    v_data: TabularBatchFloat) -> TabularBatchFloat:
+                    v_data: TabularBatchFloat,
+                    tag: Literal["train", "val", "test"]) -> TabularBatchFloat:
         """Produce a starting point for a Markov chain, depending on the training algorithm used.
 
         Parameters:
@@ -120,9 +126,9 @@ class RBMTrainingModule(TrainingModuleBase[RBM]):
         Returns:
             Batch of visible data samples to start the chain with.
         """
-        if self.chain_mode == "cd":
+        if self.chain_mode == "cd" and tag == "train":
             return v_data
-        elif self.chain_mode == "pcd" and self.previous_v is not None:
+        elif self.chain_mode == "pcd" and self.previous_v is not None and tag == "train":
             return self.previous_v
         else:  # simple OR first PCD step
             return self.model.start_sampler.sample((v_data.shape[0],)).to(v_data.device)
