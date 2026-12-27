@@ -10,7 +10,7 @@ from lgm.data import UniformDequantize
 from lgm.models import TrainingModuleBase
 from lgm.optimizers import OptimizationConfig
 from lgm.types import DataBatchFloat, LabelBatch, ScalarFloat
-from .model import Discriminator, GAN
+from .model import GAN
 
 
 class GANTrainingModuleBase(TrainingModuleBase[GAN], ABC):
@@ -91,8 +91,8 @@ class GANTrainingModuleParallel(GANTrainingModuleBase):
     def core_step_generic(self,
                           real_batch: DataBatchFloat,
                           fake_batch: DataBatchFloat) -> tuple[dict[str, ScalarFloat],
-                                                                 ScalarFloat,
-                                                                 ScalarFloat]:
+                                                               ScalarFloat,
+                                                               ScalarFloat]:
         """Refactored for re-usability.
         
         Having a core step like this allows us to more easily integrate GAN losses into other models
@@ -101,6 +101,7 @@ class GANTrainingModuleParallel(GANTrainingModuleBase):
         Parameters:
             real_batch: Batch of real data.
             fake_batch: Batch of generated data.
+            discriminator: `Discriminator` instance.
 
         Returns:
             Tuple of
@@ -152,7 +153,7 @@ class GANTrainingModuleParallel(GANTrainingModuleBase):
                   batch_index: int) -> tuple[ScalarFloat, ScalarFloat]:
         input_batch, _ = batch
 
-        generated_batch = self.generate(input_batch.shape[0])
+        generated_batch = self.model.generator.generate_with_gradients(input_batch.shape[0])
         generated_batch = self.dequantizer(generated_batch)
         input_batch = self.dequantizer(input_batch)
 
@@ -226,7 +227,7 @@ class GANTrainingModuleSequential(GANTrainingModuleBase):
 
         # train G
         self.toggle_optimizer(g_optimizer)
-        generated_batch2 = self.generate(batch_size)
+        generated_batch2 = self.model.generator.generate_with_gradients(input_batch.shape[0])
         generated_batch2 = self.dequantizer(generated_batch2)
         full_batch2 = torch.cat((input_batch, generated_batch2))
         d_output2, features = self.model.discriminator(full_batch2)

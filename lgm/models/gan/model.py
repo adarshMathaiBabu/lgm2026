@@ -40,8 +40,13 @@ class Generator(DecoderNet):
         super().__init__(config)
         self.noise_distribution = noise_distribution
 
+    @torch.inference_mode
     def generate(self,
                  n_samples: int) -> DataBatchFloat:
+        return self.generate_with_gradients(n_samples)
+    
+    def generate_with_gradients(self,
+                                n_samples: int) -> DataBatchFloat:
         return self(self.sample_noise(n_samples))
 
     def sample_noise(self,
