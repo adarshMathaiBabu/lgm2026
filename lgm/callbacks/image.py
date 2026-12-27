@@ -100,7 +100,7 @@ class ImageGrid(Callback, ABC):
         else:
             raise ValueError("Whoops! DataModule is neither Image nor Audio!")
 
-        if not isinstance(pl_module.model, GlowFlow):
+        if not isinstance(pl_module.model, GlowFlow) and trainer.is_global_zero:
             # HACK
             self.core(trainer, pl_module)
 
@@ -257,20 +257,22 @@ class GenerationLogging(ImageGrid):
         was_training = pl_module.training
         pl_module.eval()
         n_samples = self.n_rows**2
-        if self.seed is not None:
-            rng_state = torch.get_rng_state()
-            cuda_state = torch.cuda.get_rng_state()
-            torch.manual_seed(self.seed)
 
-        with torch.inference_mode():
-            if self.conditional:
-                conditioning = pl_module.model.conditioning_net.balanced_conditions(n_samples)
-                generated = pl_module.generate(conditioning=conditioning)
-            else:
-                generated = pl_module.generate(n_samples=n_samples)
-        if self.seed is not None:
-            torch.set_rng_state(rng_state)
-            torch.cuda.set_rng_state(cuda_state)
+        device = pl_module.device
+        devices = [device.index] if device.type == "cuda" else []
+        with torch.random.fork_rng(devices=devices):
+            if self.seed is not None:
+                torch.default_generator.manual_seed(self.seed)
+                if devices:
+                    torch.cuda.manual_seed(self.seed)
+
+            with torch.inference_mode():
+                if self.conditional:
+                    conditioning = pl_module.model.conditioning_net.balanced_conditions(n_samples)
+                    generated = pl_module.generate(conditioning=conditioning)
+                else:
+                    generated = pl_module.generate(n_samples=n_samples)
+
         if was_training:
             pl_module.train()
 
