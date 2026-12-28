@@ -39,13 +39,15 @@ trainer:
         filename: "{epoch}"
         every_n_epochs: 1
         save_last: true
-    - class_path: lgm.callbacks.GenerativeMetrics
-      init_args:
-        extractor_path: "features/fashion.ckpt"
-        every_n_epochs: 10
-        inception_score: true
-        n_samples: 1000
-        call_on_first: false
+    # Disabled for Colab/GitHub clones: features/fashion.ckpt is not in the repo.
+    # Re-enable after placing the extractor at features/fashion.ckpt.
+    # - class_path: lgm.callbacks.GenerativeMetrics
+    #   init_args:
+    #     extractor_path: "features/fashion.ckpt"
+    #     every_n_epochs: 10
+    #     inception_score: true
+    #     n_samples: 1000
+    #     call_on_first: false
   
   fast_dev_run: false
   # CRITICAL how long to train!
