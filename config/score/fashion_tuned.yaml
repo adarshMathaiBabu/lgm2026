@@ -4,18 +4,14 @@ trainer:
   strategy: auto
   devices: auto
   num_nodes: 1
-  # CRITICAL here is where you set mixed precision!! try "16-mixed"
   precision: "16-mixed"
   logger:
     class_path: lightning.pytorch.loggers.TensorBoardLogger
-    # CRITICAL set a proper directory and name
-    # you can also overwrite the "version:" field if you don't like the default numbering
     init_args:
       save_dir: "lightning_logs/score/fashion"
       name: "tuned"
       default_hp_metric: false
 
-  # CRITICAL set sensible intervals for these callbacks (every_n_epochs)
   callbacks:
     - lgm.callbacks.FitInfo
     - lgm.callbacks.HyperParamLogger
@@ -39,18 +35,8 @@ trainer:
         filename: "{epoch}"
         every_n_epochs: 1
         save_last: true
-    # Disabled for Colab/GitHub clones: features/fashion.ckpt is not in the repo.
-    # Re-enable after placing the extractor at features/fashion.ckpt.
-    # - class_path: lgm.callbacks.GenerativeMetrics
-    #   init_args:
-    #     extractor_path: "features/fashion.ckpt"
-    #     every_n_epochs: 10
-    #     inception_score: true
-    #     n_samples: 1000
-    #     call_on_first: false
 
   fast_dev_run: false
-  # CRITICAL how long to train!
   max_epochs: 150
   min_epochs: null
   min_steps: null
@@ -84,19 +70,12 @@ trainer:
   enable_autolog_hparams: true
   model_registry: null
 
-# CRITICAL model definition! this is actually the *LightningModule*, so it includes
-# - training
-# - model architecture
-# this is a bit cumbersome and can be hard to read due to all the indentation.
-# get used to this ASAP!
 model:
   class_path: lgm.models.score.ScoreTrainingModule
   init_args:
-    # CRITICAL actual model architecture is here
     model:
       class_path: lgm.models.score.ScoreModel
       init_args:
-        # Tuned from notebook Part 1 for FashionMNIST.
         min_sigma: 0.01
         max_sigma: 22.
         num_sigmas: 160
@@ -105,20 +84,15 @@ model:
         output_zero_init: true
         unet_config:
           input_shape: [1, 32, 32]
-          # NOTE dataclasses are parsed directly, without class_path or init_args
           body_config:
             blocks_per_level: [2, 2, 2, 1]
             level_filters: [48, 96, 192, 384]
-          # CRITICAL using group_norm instead of default batch_norm
-          # norm_groups MUST divide all entries in level_filters!
           block_config:
             norm: "group"
             norm_groups: 24
             zero_init: true
 
-    # CRITICAL optimizer configuration
     optimization_config:
-      # we only override non-default values
       optimizer:
         class_path: lgm.optimizers.AdamWConfig
         init_args:
@@ -126,7 +100,6 @@ model:
           weight_decay: 0.0
       scheduler: lgm.optimizers.CosineWarmupConfig
 
-# CRITICAL dataset and loader parameters
 data:
   class_path: lgm.data.ImageDataModule
   init_args:
@@ -134,7 +107,7 @@ data:
     batch_size: 128
     num_workers: 12
 
-# CRITICAL compile is set to true here, for debugging or if it just doesn't work for you, turn it off!
+
 compile: true
 matmul_high: true
 ckpt_path: null
