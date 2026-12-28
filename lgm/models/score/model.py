@@ -104,12 +104,8 @@ class ScoreModel(DiffusionUNet):
         if epsilon is None:
             epsilon = self.epsilon
         device = next(self.parameters()).device
-        raise NotImplementedError("How should we initialize the sample? It should follow a normal "
-            "distribution with whatever standard deviation we chose for the largest noise scale. "
-            "Recall that self.max_sigma exists, and we should start with the highest noise level."
-            "Also make use of the input n_samples and the attribute self.input_shape. And be sure "
-            "to put it on the correct device!")
-        sample = None
+        # Start from the highest noise level: N(0, max_sigma^2 I).
+        sample = self.max_sigma * torch.randn(n_samples, *self.input_shape, device=device)
         final_sigma = self.sigma_sequence[-1]
 
         for sigma in self.sigma_sequence:
@@ -128,16 +124,11 @@ class ScoreModel(DiffusionUNet):
                       sigma: ScalarFloat,
                       final_sigma: ScalarFloat) -> DataBatchFloat:
         """Take a single step for Langevin dynamics."""
-        raise NotImplementedError("What should the step size alpha be? Check algorithm 1 in the "
-            "improved paper: https://arxiv.org/pdf/2006.09011.")
-        alpha = None
-        raise NotImplementedError("We are missing the part where the model is called. Note that "
-            "this has to be a 'noise conditional' model that technically gets the noise level "
-            "sigma as input. But the improved paper proposes that the conditioning can be "
-            "implemented by simply dividing model outputs by sigma. Maybe you can find a useful "
-            "function close-by...")
+        # Algorithm 1 in the improved paper: alpha_i = epsilon * sigma_i^2 / sigma_L^2
+        alpha = epsilon * (sigma ** 2) / (final_sigma ** 2)
+        score = self.noise_conditional_score(sample, sigma)
 
-        sample = (sample 
-                  + alpha * None
+        sample = (sample
+                  + alpha * score
                   + torch.sqrt(2 * alpha) * torch.randn_like(sample))
         return sample

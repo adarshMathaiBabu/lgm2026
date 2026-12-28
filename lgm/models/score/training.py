@@ -59,23 +59,9 @@ class ScoreTrainingModule(TrainingModuleBase[ScoreModel]):
         epsilon = torch.randn_like(input_batch)
         noisy_batch = input_batch + batched_multiply(epsilon, sigma)
 
-        raise NotImplementedError("We need the score prediction from the 'noise conditional' score "
-            "model, taking the noisy samples as input. Take note of the noise_conditional_score() "
-            "function in the model!")
-        score_prediction = None
-
-        raise NotImplementedError("We need the target score, keeping in mind that the noisy samples "
-            "follow a Gaussian distribution centered around the data batch. Section 4.2 in the "
-            "original paper should be interesting for this.")
-        target = None
-
-        raise NotImplementedError("We need the loss weights, see also section 4.2 in the first "
-            "paper. NOTE that you can also refer to equation (2) in the improved paper (top of "
-            "page 3). This pulls the weights into the squared difference and arrives at a slightly "
-            "different formula, but one that is mathematically equivalent. Note that that formula "
-            "also changes the target!! Alternatively, if you carefully follow the loss derivation "
-            "in the notebook, you may be able to cancel out even more terms in that equation.")
-        loss_weights = None
+        score_prediction = self.model.noise_conditional_score(noisy_batch, sigma)
+        target = -batched_multiply(epsilon, 1 / sigma)
+        loss_weights = sigma ** 2
 
         loss = batched_multiply((score_prediction - target)**2, loss_weights).mean()
 
